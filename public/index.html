@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Policy Document Search (sample data)</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f6f4ef;color:#16130e}
+main{max-width:980px;margin:auto;padding:24px}h1{font-size:2rem;margin:.2em 0}
+.card{background:#fff;border:2px solid #16130e;border-radius:14px;padding:18px;margin:16px 0}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+label{display:block;font-weight:600;margin:0 0 4px}
+input,select{width:100%;padding:10px;border:1.5px solid #555;border-radius:8px;font-size:1rem;box-sizing:border-box}
+table{width:100%;border-collapse:collapse;margin-top:12px}caption{text-align:left;font-weight:700;padding:8px 0}
+th,td{border-bottom:1px solid #ccc;padding:10px 8px;text-align:left;vertical-align:top}
+th button{background:none;border:0;font:inherit;font-weight:700;cursor:pointer;padding:0}
+.badge{display:inline-block;border:1.5px solid #16130e;border-radius:999px;padding:1px 9px;font-size:.82rem;font-weight:700}
+.badge.current{background:#e9f7ee}.badge.draft{background:#fff4d6}.badge.archived,.badge.superseded{background:#eee}
+button.primary{background:#c8102e;color:#fff;border:0;padding:10px 18px;border-radius:999px;font-size:1rem;cursor:pointer}
+button.small{padding:6px 12px;border-radius:999px;border:1.5px solid #16130e;background:#fff;cursor:pointer}
+button.small[aria-pressed="true"]{background:#16130e;color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid #005fcc;outline-offset:2px}
+.error{background:#fdecec;border:1.5px solid #b00020;border-radius:10px;padding:12px;margin-top:12px}
+.pager{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}
+.tags{color:#444;font-size:.88rem}
+</style></head><body><main>
+<h1>Policy Document Search</h1>
+<p>Search 24 fictional insurance documents by keyword, category, product and status. <strong>Sample data only</strong> — no real policies, customers, or company documents.</p>
+
+<section class="card" aria-labelledby="search-h"><h2 id="search-h">Search and filter</h2>
+<div class="filters">
+<div><label for="q">Keyword search</label><input id="q" type="search" placeholder="e.g. beneficiary claim" autocomplete="off"></div>
+<div><label for="category">Category</label><select id="category"><option value="">All categories</option></select></div>
+<div><label for="product">Product</label><select id="product"><option value="">All products</option></select></div>
+<div><label for="status">Status</label><select id="status"><option value="">All statuses</option></select></div>
+<div><label for="from">Updated from</label><input id="from" type="date"></div>
+<div><label for="to">Updated to</label><input id="to" type="date"></div>
+<div><label for="sort">Sort by</label><select id="sort">
+<option value="">Best match / newest</option><option value="relevance">Relevance</option>
+<option value="updated-desc">Newest first</option><option value="updated-asc">Oldest first</option>
+<option value="title-asc">Title A–Z</option><option value="title-desc">Title Z–A</option>
+<option value="pages-desc">Most pages</option><option value="size-desc">Largest file</option></select></div>
+<div><label for="pageSize">Results per page</label><select id="pageSize"><option>5</option><option selected>10</option><option>20</option></select></div>
+</div>
+<p><button class="primary" id="search">Search</button>
+<button class="small" id="clear">Clear all</button>
+<button class="small" id="bookmarkedOnly" aria-pressed="false">Bookmarked only</button></p>
+<div id="errors" role="alert"></div>
+<p id="summary" aria-live="polite"></p>
+<p id="facets" class="tags"></p>
+
+<table><caption>Policy documents</caption>
+<thead><tr>
+<th scope="col" id="th-title"><button data-sort="title-asc">Title</button></th>
+<th scope="col">Category</th><th scope="col">Product</th><th scope="col">Status</th>
+<th scope="col" id="th-updated"><button data-sort="updated-desc">Updated</button></th>
+<th scope="col" id="th-pages"><button data-sort="pages-desc">Pages</button></th>
+<th scope="col">Bookmark</th></tr></thead>
+<tbody id="rows"></tbody></table>
+<p id="empty" hidden>No documents match — try fewer keywords or clear a filter.</p>
+
+<nav class="pager" aria-label="Search results pages">
+<button class="small" id="prev">Previous</button>
+<span id="pageInfo" aria-live="polite"></span>
+<button class="small" id="next">Next</button></nav>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let page=1,totalPages=1,bookmarkedOnly=false;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function loadMeta(){const m=await(await fetch("/api/meta")).json();
+ const fill=(id,items)=>{$(id).innerHTML+=items.map(i=>`<option>${esc(i)}</option>`).join("")};
+ fill("category",m.categories);fill("product",m.products);fill("status",m.statuses);run();}
+async function run(){const p=new URLSearchParams({page,pageSize:$("pageSize").value});
+ [["q","q"],["category","category"],["product","product"],["status","status"],
+  ["updatedFrom","from"],["updatedTo","to"],["sort","sort"]].forEach(([k,id])=>{if($(id).value)p.set(k,$(id).value)});
+ if(bookmarkedOnly)p.set("bookmarkedOnly","true");
+ const res=await fetch("/api/documents?"+p);const r=await res.json();
+ if(!r.ok){$("errors").innerHTML=`<div class="error"><strong>Please fix:</strong><ul>${Object.values(r.errors).map(e=>`<li>${esc(e)}</li>`).join("")}</ul></div>`;return}
+ $("errors").innerHTML="";page=r.page;totalPages=r.totalPages;
+ $("summary").textContent=`${r.total} document${r.total===1?"":"s"} found${r.q?` for “${r.q}”`:""} · sorted by ${r.sort}.`;
+ $("facets").textContent="Categories in these results: "+r.facets.category.filter(f=>f.count).map(f=>`${f.value} (${f.count})`).join(" · ");
+ $("rows").innerHTML=r.results.map(d=>`<tr><td><strong>${esc(d.title)}</strong><br><span class="tags">${esc(d.id)} · v${esc(d.version)} · ${d.sizeKb} KB<br>${esc(d.summary)}<br>Tags: ${d.tags.map(esc).join(", ")}${d.score?` · match score ${d.score} (${d.matchedFields.join(", ")})`:""}</span></td>
+ <td>${esc(d.category)}</td><td>${esc(d.product)}</td>
+ <td><span class="badge ${esc(d.status.toLowerCase())}">${esc(d.status)}</span></td>
+ <td>${esc(d.updated)}</td><td>${d.pages}</td>
+ <td><button class="small" aria-pressed="${d.bookmarked}" aria-label="Bookmark ${esc(d.title)}" onclick="bookmark('${d.id}')">${d.bookmarked?"Bookmarked":"Bookmark"}</button></td></tr>`).join("");
+ $("empty").hidden=r.total>0;
+ $("pageInfo").textContent=`Page ${r.page} of ${r.totalPages}`;
+ $("prev").disabled=page<=1;$("next").disabled=page>=totalPages;
+ [["th-title","title-asc"],["th-updated","updated-desc"],["th-pages","pages-desc"]]
+  .forEach(([id,s])=>$(id).setAttribute("aria-sort",r.sort===s?"descending":"none"));}
+async function bookmark(id){await fetch(`/api/documents/${id}/bookmark`,{method:"POST"});run();}
+$("search").onclick=()=>{page=1;run()};
+$("q").addEventListener("keydown",e=>{if(e.key==="Enter"){page=1;run()}});
+["category","product","status","sort","pageSize","from","to"].forEach(id=>$(id).addEventListener("change",()=>{page=1;run()}));
+$("clear").onclick=()=>{["q","category","product","status","from","to","sort"].forEach(id=>$(id).value="");
+ bookmarkedOnly=false;$("bookmarkedOnly").setAttribute("aria-pressed","false");page=1;run()};
+$("bookmarkedOnly").onclick=()=>{bookmarkedOnly=!bookmarkedOnly;
+ $("bookmarkedOnly").setAttribute("aria-pressed",String(bookmarkedOnly));page=1;run()};
+$("prev").onclick=()=>{if(page>1){page--;run()}};
+$("next").onclick=()=>{if(page<totalPages){page++;run()}};
+document.querySelectorAll("th button").forEach(b=>b.onclick=()=>{$("sort").value=b.dataset.sort;page=1;run()});
+loadMeta();
+</script></body></html>
